@@ -1,0 +1,32 @@
+TinyRISC-V NPU Lab
+Copyright 2026 TinyRISC-V NPU Lab contributors
+Distributed under the Apache License, Version 2.0. See LICENSE.
+
+This distribution includes modified portions of TinyRISC-V.
+Copyright 2019, 2020 Blue Liang
+https://github.com/liangkangnan/tinyriscv
+Revision 7cb8c8aa0676a27bacb574a80ac20a3c4508c939 (Apache-2.0)
+Upstream source notices are retained. The upstream revision has no
+separate root NOTICE file.
+
+Changes relative to that revision
+  rtl/core/rib.v and rtl/soc/tinyriscv_soc_top.v
+    Add RIB slave 7 and the MMIO NPU connection.
+  rtl/upgrade/tinyriscv_npu_dma_top.sv
+    Adapt the SoC top for shared RAM, DMA, NPU IRQ and fetch interlock.
+  tb/difftest/rtl/tinyriscv.v
+    Add a conditional commit monitor for the independent CPU test build.
+
+Lab contributions
+  rtl/perips/npu, sim/npu, sim/npu_bench and tests/npu_bench
+    Systolic array, MMIO baseline, firmware and tests.
+  rtl/upgrade and sim/upgrade
+    Bank scheduling, burst DMA, command queue, integration, firmware,
+    stress tests and cycle accounting, including the adapted top above.
+  tools/difftest and tb/difftest
+    RV32IM reference interpreter, program generator, differential driver
+    and testbench, including the instrumented CPU above.
+
+Unmodified TinyRISC-V sources, conversion utility and ISA test images
+are retrieved separately for local testing. Their original licenses and
+notices apply. No XiangShan or verilog-axi sources are included.
