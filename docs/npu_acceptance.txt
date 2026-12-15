@@ -1,0 +1,25 @@
+CORE_PASS N=4 GEMM=16 tiles=64 active=640 overlap=504
+CORE_PASS N=8 GEMM=16 tiles=8 active=176 overlap=154
+DMA_PASS N=4 gap=0 beats=72 early_w=0 overlap=19
+DMA_PASS N=4 gap=-1 beats=72 early_w=2 overlap=19
+DMA_PASS N=4 gap=8 beats=72 early_w=0 overlap=19
+FAULT_PASS N=4 cases=6
+DMA_PASS N=8 gap=0 beats=288 early_w=0 overlap=43
+DMA_PASS N=8 gap=-1 beats=288 early_w=8 overlap=43
+DMA_PASS N=8 gap=8 beats=288 early_w=0 overlap=43
+FAULT_PASS N=8 cases=6
+NPU_CYCLES dimension=4x4 cases=8 software=4528 hardware=2848 speedup=1.590x
+NPU_CYCLES dimension=8x8 cases=8 software=27472 hardware=19144 speedup=1.435x
+NPU_BENCH_PASS compared=640 npu_starts=72
+SOC_PASS N=4 delay=0 rows=68
+SOC_PASS N=4 delay=4 rows=68
+SOC_PASS N=4 delay=8 rows=68
+SOC_PASS N=8 delay=0 rows=36
+SOC_PASS N=8 delay=4 rows=36
+SOC_PASS N=8 delay=8 rows=36
+PROFILE_PASS rows=60 checked_words=29184
+WRAP_PASS N=4 K=132105 bits=7fffc000,80000000,7fffc480
+STRESS_PASS N=4 randomized=128 directed=3 shapes=128 rectangles=124 partial=123 tiles=5622 words=89952 fences=1312 fifo_max=8 gap_mask=511 stalls_ar=45070 aw=22629 w=359269 R_gap=180268 B_gap=23023 W_before_AW=3305 overlap=47272 prefetch=1443
+WRAP_PASS N=8 K=132105 bits=7fffc000,80000000,7fffc480
+STRESS_PASS N=8 randomized=128 directed=3 shapes=128 rectangles=124 partial=125 tiles=1080 words=69120 fences=289 fifo_max=8 gap_mask=511 stalls_ar=8692 aw=17358 w=275926 R_gap=138208 B_gap=17540 W_before_AW=2566 overlap=20339 prefetch=1374
+REPRO_TEST_PASS
