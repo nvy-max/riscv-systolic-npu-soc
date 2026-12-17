@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := all
 .NOTPARALLEL:
-.PHONY: all tools synth route report render verify
+.PHONY: all tools synth route report render verify archive
 tools:
 	bash prepare.sh
 synth: tools
@@ -13,6 +13,8 @@ render:
 	bash run.sh render
 verify:
 	bash run.sh verify
+archive:
+	python3 check_archive.py
 all: route
 	bash run.sh report
 	bash run.sh render

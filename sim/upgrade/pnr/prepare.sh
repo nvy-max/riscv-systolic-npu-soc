@@ -8,7 +8,7 @@ python3 platform45.py
 if [[ ! -f "$LIB" ]] || [[ ! -x "${PPA_PREFIX:-$HOME/eda-tools/npu45}/bin/sv2v" ]]; then
     python3 -B ../syn/prepare.py
 fi
-if [[ ! -x "$KPY" ]]; then
+if ! "$KPY" -c 'import sys; sys.exit(sys.version_info[:2] != (3, 13))' 2>/dev/null; then
     echo 'Set KPY to a CPython 3.13 interpreter with pip.' >&2
     exit 1
 fi
@@ -32,7 +32,22 @@ if [[ ! -f tools/pythonlib/libtclreadline-2.3.8.so ]]; then
     cp -L "$(find tools/tcl -name libtclreadline-2.3.8.so -print -quit)" tools/pythonlib/
 fi
 if [[ ! -f tools/pythonlib/libpython3.10.so.1.0 ]]; then
-    cp -L "${PY310LIB:-$HOME/miniconda3/envs/rknn/lib/libpython3.10.so.1.0}" tools/pythonlib/
+    lib="${PY310LIB:-}"
+    if [[ -z $lib ]]; then
+        lib=$(ldconfig -p 2>/dev/null | awk '$1 == "libpython3.10.so.1.0" && /x86-64/ {print $NF; exit}' || true)
+    fi
+    if [[ -z $lib ]]; then
+        for py in python3.10 "$HOME/.venvs/tinyriscv-digits/bin/python"; do
+            command -v "$py" >/dev/null || continue
+            candidate=$("$py" -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')/libpython3.10.so.1.0
+            if [[ -f $candidate ]]; then lib=$candidate; break; fi
+        done
+    fi
+    if [[ ! -f $lib ]]; then
+        echo 'Set PY310LIB to the path of libpython3.10.so.1.0 for prebuilt OpenROAD.' >&2
+        exit 1
+    fi
+    cp -L "$lib" tools/pythonlib/libpython3.10.so.1.0
 fi
 wheel=klayout-0.30.14-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
 fetch "tools/$wheel" b39d765b9ee054d2bf5355b4d102af44d6980ab5591531266b30a6a1c6864c86 \

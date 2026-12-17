@@ -5,7 +5,7 @@ export OMP_NUM_THREADS=2 MALLOC_ARENA_MAX=2 OPENBLAS_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1
 export QT_QPA_PLATFORM=offscreen
 export PYTHONPATH="$BASE/tools/klpy"
-KPY="${KPY:-$HOME/miniconda3/bin/python}"
+KPY="${KPY:-$(command -v python3.13 || printf '%s' "$HOME/miniconda3/bin/python")}"
 ORD="$BASE/tools/ord4/usr/bin/openroad"
 ord() (
     ulimit -c 0
