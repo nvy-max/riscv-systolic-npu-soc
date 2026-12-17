@@ -1,107 +1,167 @@
 **中文** · [English](README_EN.md)
 
-# TinyRISC-V 异构加速 SoC 与指令级差分验证
+# RISC-V Systolic NPU SoC · v2.0.0
 
-在同一颗 RV32IM 软核上，分别验证两个问题。对于有符号 INT8 矩阵乘，CPU 把搬运交给 DMA 后能省多少周期？对于处理器本身，程序最后算对了，能否保证中间每一次跳转都正确？
+![Nangate45 上的 4×4 NPU 最终 GDSII 全景，KLayout 渲染](docs/figures/npu4x4_gdsii_full.png)
 
-**4×4 阵列只算 10 拍，原 MMIO 调用却需 356 拍。** 在相同的 4×4 输入上，继续使用原数组行距需 280 拍，上游直接提供紧凑块时需 151 拍。把任务放大到 8×8 后，旧布局会抵消双缓冲带来的收益。
+从 RV32IM 指令级差分、INT8 脉动阵列、AXI DMA 与中断，到量化编译、手写数字识别和 45 nm 开放工艺库物理实现。本仓库整合两套实验的源码、可复现脚本和原始统计，供数字 IC 教学与工程审查使用。
 
-[微架构与逐拍拆解](docs/arch_upgrade_spec.md) · [完整实验报告](docs/heterogeneous_npu_report.md) · [DiffTest 报告](docs/difftest_report.md) · [60 组 SoC 数据](docs/npu_profile.csv) · [验收记录](docs/npu_acceptance.txt)
+**4×4 矩阵乘从 356 降至 151 拍，360 张独立测试图整数识别准确率 97.50%，4×4 后端完成 0 路由 DRC 的 GDSII。** 周期来自 SoC RTL 仿真，频率与功耗来自模型估算。报告保留未提速的布局反例、量化精度损失及工具差异。
 
-## 硬件与验证边界
+[架构规格](docs/arch_upgrade_spec.md) · [NPU 验证报告](docs/heterogeneous_npu_report.md) · [DiffTest](docs/difftest_report.md) · [综合 PPA](docs/ppa_report.md) · [真实 AI 推理](docs/e2e_ai_inference_report.md) · [物理后端](docs/gdsii_pnr_report.md)
+
+## 系统架构
 
 ```mermaid
 flowchart TB
-    subgraph soc["NPU SoC · Verilator"]
-        cpu["TinyRISC-V · RV32IM"] <-->|RIB| ram["16 KiB shared RAM"]
-        cpu -->|MMIO| q["8-entry command FIFO<br/>LOAD · COMPUTE · STORE · FENCE"]
-        q -->|LOAD / STORE| dma["AXI4 burst DMA"]
+    data["digits · 固定训练/测试划分"] --> ptq["PyTorch 训练 + PTQ"]
+    ptq --> compiler["Python 编译器<br/>紧凑块 + 定点参数 + 静态调度"]
+    compiler --> fw["RV32IM 裸机 C 固件"]
+    ptq --> golden["独立 Python 整数 GEMM"]
+
+    subgraph soc["TinyRISC-V + NPU · Verilator"]
+        cpu["TinyRISC-V · RV32IM"] <-->|RIB| ram["共享 RAM"]
+        cpu -->|MMIO| q["Command FIFO · 8 项<br/>LOAD / COMPUTE / STORE / FENCE"]
+        q --> dma["AXI4 Burst DMA"]
         dma <-->|32-bit INCR| ram
-        dma <--> sp["Scratchpad<br/>Bank 0 ⇄ Bank 1"]
-        q -->|COMPUTE| pe["INT8 systolic array<br/>4×4 or 8×8 · INT32 accumulators"]
-        pe <--> sp
-        q -->|FENCE / error| irq["IRQ"]
+        dma <--> sp["Ping-Pong Scratchpad<br/>Bank 0 / Bank 1"]
+        q --> pe["4×4 / 8×8 INT8 阵列<br/>INT32 累加"]
+        sp <--> pe
+        q -->|完成 / 错误| irq["IRQ"]
         irq -->|CLINT| cpu
     end
-    subgraph diff["CPU DiffTest · Icarus"]
-        prog["RV32IM test program"] --> dut["TinyRISC-V + commit monitor"]
-        prog --> iss["Python ISS"]
-        dut --> cmp["PC · instruction · writeback · GPRs"]
-        iss --> cmp
-        cmp -->|mismatch| replay["First divergence + replay"]
-        replay -.-> prog
+    fw --> cpu
+    ram --> trace["RAM 写回与中间张量"]
+    trace --> compare["Bit-Exact 比较"]
+    golden --> compare
+
+    subgraph diff["独立 CPU DiffTest"]
+        program["ISA / 随机 / JALR 定向程序"] --> dut["原版 CPU + 提交监视器"]
+        program --> iss["Python RV32IM ISS"]
+        dut --> check["逐条 PC / 指令 / 写回 / GPR 比较"]
+        iss --> check
+        check --> replay["首个分歧与重放"]
+        replay -.-> program
     end
 ```
 
-[升级顶层](rtl/upgrade/tinyriscv_npu_dma_top.sv)保留 RIB 组合读通路。CPU 在 s7 写入命令，[调度器](rtl/upgrade/npu_top.sv)按序检查 bank 所有权，允许下一块 LOAD 与当前块 COMPUTE 并行。STORE 收到写响应后释放 bank。FENCE 等待在途任务完成并触发中断，裸机[驱动](sim/upgrade/driver.c)通过取指互锁等待 IRQ，由 [ISR](sim/upgrade/irq.S)清源。命令分离思路参考香山 [XSAI](https://docs.xiangshan.cc/projects/design/zh-cn/kunminghu-v2r2a/backend/CtrlBlock/AMUCtrlBuffer/) 和 [CUTE](https://docs.xiangshan.cc/projects/design/zh-cn/kunminghu-v2r2a/cute/)。
+命令队列按 bank 所有权与依赖调度，允许下一块 LOAD 与当前块 COMPUTE 重叠。STORE 收到写响应后释放 bank，FENCE 等待在途工作完成并触发 IRQ。CPU 通过既有取指互锁等待中断。解耦思路参考香山 XSAI/CUTE，当前实现为 Verilog/SystemVerilog。
 
-CPU 差分测试单独编译原版总线和带[提交监视器](tb/difftest/rtl/tinyriscv.v)的处理器。NPU 使用独立 GEMM 模型核对写回。两条路径各自有明确的比较点。
+## 六层成果与审查证据
 
-## 同一任务的周期对比
+| 层次 | 已验收结果 | 源码与数据 |
+|---|---|---|
+| 处理器与 DiffTest | RV32IM 的 47 个 ISA、50 个随机程序逐条比对 **31,609 条动态提交**。独立定向用例定位与上游 [Issue #18](https://github.com/liangkangnan/tinyriscv/issues/18) 相同的 JALR 目标 bit 0 未清零缺陷 | [ISS 与驱动](tools/difftest/) · [提交监视器](tb/difftest/) · [报告](docs/difftest_report.md) |
+| 异构 NPU 架构与验证 | AXI4 Burst DMA、Ping-Pong、8 项命令 FIFO 与 IRQ。4×4 **356→151 拍，2.36×**，原生 8×8 **2,393→233 拍，10.27×**。4×4 阵列执行 8×8 旧布局需 2,400 拍，比 MMIO 慢 7 拍。256 次随机矩阵测试、159,072 个 INT32 写回字、0–8 拍 AXI 反压与跨 4 KiB 边界检查通过 | [升级 RTL](rtl/upgrade/) · [验证平台](sim/upgrade/) · [60 组配置](docs/npu_profile.csv) |
+| 综合、时序与功耗 | Nangate45 typical。4×4 **49.74 kGE、511.03 MHz、11.27 mW**，8×8 **185.22 kGE、444.54 MHz、42.51 mW**。功耗均为 200 MHz 估算，DMA 面积占比 2.39% / 0.67% | [Yosys / OpenSTA](sim/upgrade/syn/) · [PPA CSV](docs/ppa_summary.csv) |
+| 量化与极简编译器 | 训练集校准 PTQ，将 64→32→10 MLP 的输出补到 16 维。生成紧凑 8×8 分块、静态 LOAD / COMPUTE / STORE 调度、INT32 偏置与定点 mult / shift | [训练与参考模型](apps/digit_mlp/) · [布局编译器](apps/digit_mlp/compiler/) · [量化参数](docs/digit_mlp/ptq.json) |
+| 端到端整数 AI 推理 | 360 张独立测试图 **351 张正确，97.50%**。四种路径合计 1,440 次推理、23,040 个 INT32 logits 逐位一致。Batch=1 **1.37×**，Batch=8 **3.62×**，分块有效 MAC 占比从 11.56% 升至 92.50%，后者折算 **110,968 FPS @444.54 MHz** | [裸机固件](apps/digit_mlp/firmware/) · [逐图参考](docs/digit_mlp/golden.jsonl) · [周期与预测](docs/digit_mlp/) |
+| 4×4 物理后端 | OpenROAD RTL-to-GDSII，Die **315.815 × 315.815 µm**，**59.67 kGE、522.99 MHz、15.70 mW @200 MHz**。344,898 µm 详细布线线长，5 轮收敛至 **0 路由 DRC**。相对同版综合主频 +2.34%，移除 SPEF 为 525.07 MHz，内置 STA 复核为 522.21 MHz | [后端脚本](sim/upgrade/pnr/) · [统计](sim/upgrade/pnr/reference/summary.json) · [最差路径](sim/upgrade/pnr/reference/critical_path.txt) |
 
-![8×8 矩阵乘的周期与相对 MMIO 加速比](docs/figures/ablation_speedup.png)
+测试种子、计时窗口与比较点见各报告。JALR 用例保留上游行为，复现成功时会捕获预期的 PC 分歧。CPU 差分与 NPU 的矩阵黄金比对分别运行。
 
-每行取相同任务的 8 组配对输入均值，RAM 额外延迟为 0。裸机程序读取 `cycle`，计入调用、搬运、等待和跨 K 分块归并。`single` 与 `ping` 从紧凑输入到紧凑输出，预排布在计时外。`gather-ping` 另计从旧数组收集输入、散回结果的成本。加速比的分子是**同任务**的 MMIO 拍数。
+## 矩阵乘消融与数据布局
 
-| 矩阵 | 阵列 | 路径 | 端到端拍数 | 计算拍数 | 相对 MMIO |
-|---|---|---|---:|---:|---:|
-| 4×4 | 4×4 | MMIO | 356 | 10 | 1.00× |
-| 4×4 | 4×4 | DMA · gather-ping | 280 | 10 | 1.27× |
-| 4×4 | 4×4 | DMA · single / ping | **151** | 10 | **2.36×** |
-| 8×8 | 4×4 | MMIO | 2,393 | 80 | 1.00× |
-| 8×8 | 4×4 | DMA · gather-ping | **2,400** | 80 | 0.997× |
-| 8×8 | 4×4 | DMA · single | 2,007 | 80 | 1.19× |
-| 8×8 | 4×4 | DMA · ping | **1,915** | 80 | **1.25×** |
-| 8×8 | 8×8 | DMA · single / ping | **233** | 22 | **10.27×** |
+![端到端周期及相对 MMIO 提速](docs/figures/ablation_speedup.png)
 
-- **356 → 151 拍**。原路径用 104 拍准备并写入、1 拍启动、10 拍计算、8 拍额外轮询、233 拍回读与收尾。计算忙占比 2.81%。单块没有预取机会，151 拍下单、双 bank 持平。
-- **2,007 → 1,915 拍**。4×4 阵列执行 8×8 任务时，使用同一份硬件启用第二个 bank，节省 92 拍，其中计算与 DMA 重叠 76 拍。
-- **2,393 → 233 拍**。原生 8×8 阵列一次完成矩阵乘，省去八个部分积之间的调度与软件归并。10.27× 同时包含阵列扩展和布局变化。同版 CPU 软算为 3,438 拍。
+| 同一矩阵任务 | 物理阵列 | 路径 | 周期 | 相对该任务 MMIO |
+|---|---|---|---:|---:|
+| 4×4 | 4×4 | MMIO 基线 | 356 | 1.00× |
+| 4×4 | 4×4 | DMA，紧凑 single / ping | **151** | **2.36×** |
+| 8×8 | 4×4 | MMIO 基线 | 2,393 | 1.00× |
+| 8×8 | 4×4 | DMA，旧布局 gather-ping | **2,400** | **0.997×，反慢 7 拍** |
+| 8×8 | 4×4 | DMA，紧凑 single | 2,007 | 1.19× |
+| 8×8 | 4×4 | DMA，紧凑 ping | 1,915 | 1.25× |
+| 8×8 | 8×8 | DMA，紧凑 single / ping | **233** | **10.27×** |
 
-### 反例与反压
+151 拍场景只有一个块，单、双 bank 持平。8×8 任务在 4×4 阵列上的双缓冲收益为 2,007→1,915 拍，节省 92 拍。10.27× 同时包含紧凑布局和原生阵列扩展的收益。
 
-![8×8 任务，原行距比 MMIO 慢 7 拍，紧凑布局快 478 拍](docs/figures/layout_impact.png)
+![8×8 任务的旧布局与紧凑布局对比](docs/figures/layout_impact.png)
 
-保持 4×4 阵列、双缓冲和输入值不变，布局转换多花 **485 拍**。如果真实应用必须逐次转换，2,400 拍比原来的 2,393 拍慢 7 拍。只有生产者能直接输出紧凑块，或转换成本能跨任务摊销时，才适合采用紧凑路径的估计。
+旧布局收集与散回增加 **485 拍**，抵消了双缓冲收益。紧凑路径的预排布成本在计时外，适用于生产者直接提供紧凑块、或可摊销转换成本的情况。图表使用相同输入组，矩阵尺寸、阵列尺寸与内存延迟均可在 [CSV](docs/npu_profile.csv) 中定位。
 
-![随机通道停顿与 SoC 固定延迟的两种测量窗口](docs/figures/axi_backpressure.png)
+![AXI 随机停顿与 SoC 固定延迟对比](docs/figures/axi_backpressure.png)
 
-左图是[补充扫描](docs/axi_random.csv)。每个上限 g 对五通道分别注入 0 到 g 拍的随机间隔，64 对种子、两种调度，共 1,152 次。测量两个 4×4 块从第一条命令至中断的周期，中线为中位数，阴影为第 10 至 90 百分位。右图是完整 8×8 固件任务，仅实测每数据拍固定增加 0、4、8 拍三个点。双缓冲耗时分别为 1,915、2,683、3,451 拍。
+随机扫描对 AR / AW / W / R / B 通道分别施加 0–g 拍间隔，g 从 0 到 8，共 1,152 次运行。右侧 SoC 固定延迟仅实测 0、4、8 拍三个点。两类测量窗口与样本分位数见 [反压数据](docs/axi_random.csv) 和 [NPU 报告](docs/heterogeneous_npu_report.md)。
 
-## 验证证据
+## 真实手写数字识别
 
-| 检查 | 结果与边界 |
-|---|---|
-| [RV32IM 差分](tools/difftest/difftest.py) | 47 个 ISA 程序与 50 个随机程序全部通过。逐条核对 PC、指令、写回与 32 个通用寄存器，共 12,497 + 19,112 = **31,609** 条提交。 |
-| [JALR 定向复现](tools/run_difftest.sh) | 独立用例在 4 条匹配后发现原版 RTL 的目标最低位未清零。RTL 跳至 `0x15`，ISS 跳至 `0x14`。ROM 按字取址，两者仍读到相同指令。保留原缺陷，脚本只接受这一特定分歧。 |
-| [随机 GEMM](sim/upgrade/stress.cpp) | 128 个种子在两种阵列各跑一次，合计 **256 次**，其中 124 种非方阵。核对 **159,072 个 INT32 写回字**。另测全零、−128、127 和跨块 INT32 回绕。 |
-| [AXI 与恢复](sim/upgrade/dma.cpp) | AR、AW、W、R、B 分别注入 0–8 拍停顿。检查 W 先于 AW、跨 4 KiB 拆分、满队列、写响应与故障恢复。故意翻转一位验证错误重放。 |
+![360 张测试图的混淆矩阵及真实预测](docs/figures/e2e_digit_accuracy_samples.png)
+
+使用 scikit-learn 内置 `load_digits` 的 1,797 张图，固定种子分层划分 1,437 张训练与校准、360 张独立测试。CPU 和 NPU 都执行 INT8 输入与权重点积、INT32 累加和偏置，以及整数重缩放。裸机 C 不使用浮点。主指标在前 10 个 INT32 logits 上取最大值，准确率 97.50%。输出先缩成 INT8 再分类时为 **97.22%**，报告保留了发生舍入并列的具体错例。
+
+```text
+z = sum(x_int8 * w_int8) + bias_int32
+q = clip((z * mult + 2^(shift-1)) >> shift, lower, 127)
+```
+
+隐藏层 `lower=0` 合并 ReLU，末层 `lower=-128`。编译器检查重缩放乘加范围，并将最后 6 个无效输出通道补零。
+
+![Batch=1 与 Batch=8 的端到端推理分解](docs/figures/e2e_batch_speedup.png)
+
+| 执行路径 | Batch | 周期/图 | 同批 CPU 加速比 | 折算 FPS | 摊销 µs/图 | 整批 µs |
+|---|---:|---:|---:|---:|---:|---:|
+| 纯 CPU | 1 | 14,845.89 | 1.00× | 29,944 | 33.40 | 33.40 |
+| CPU + NPU | 1 | 10,814.89 | **1.37×** | 41,104 | 24.33 | 24.33 |
+| 纯 CPU | 8 | 14,514.26 | 1.00× | 30,628 | 32.65 | 261.20 |
+| CPU + NPU | 8 | 4,006.01 | **3.62×** | **110,968** | **9.01** | **72.09** |
+
+Batch=1 到 Batch=8 的**分块有效 MAC 占比**由 11.56% 提高至 92.50%，分母为每批实际发出的 40 个 8×8×8 块乘。计入波前填充和排空后，阵列活跃期间有效利用率为 4.20% / 33.64%，端到端为 0.34% / 0.92%。
+
+周期含输入搬运、两层乘法、跨 K CPU 归并、IRQ、定点后处理与分类。离线排布、启动和权重首次驻留在计时外。FPS 和时间按 **444.54 MHz 的 NPU 综合频率**等频换算，CPU 与整颗 SoC 尚无该频率的时序保证。Batch=8 的 9.01 µs 为摊销时间，一批响应需 72.09 µs，未计入等待凑批。
+
+## 综合 PPA 与物理实现
+
+![Nangate45 综合 PPA 汇总](docs/figures/ppa_summary.png)
+
+| 阶段 | 阵列 | 标准单元面积 µm² | kGE | 理论 Fmax MHz | 功耗 mW @200 MHz |
+|---|---|---:|---:|---:|---:|
+| Post-Synthesis / Pre-Layout | 4×4 | 39,690.924 | 49.738 | 511.03 | 11.27 |
+| Post-Synthesis / Pre-Layout | 8×8 | 147,805.560 | 185.220 | 444.54 | 42.51 |
+| Post-Route，原版 OpenSTA | 4×4 | 47,612.936 | 59.665 | **522.99** | **15.70** |
+
+4×4 最终核心面积 91,814.688 µm²，标准单元利用率 51.86%，插入 164 个 CTS 缓冲器和 660 个 hold 修复缓冲器。布线违例依次为 **4,352→587→270→3→0**，详细金属线长 344,898 µm。内存峰值 1.28 GiB。
+
+![最终 GDSII 的标准单元行、过孔与互连细节](docs/figures/npu4x4_gdsii_zoom.png)
+
+物理优化后的单元驱动能力与时钟偏斜抵消部分 RC 代价，原版 OpenSTA 的主频相对历史基线提高 2.34%。固定最终网表时，无 SPEF 的结果为 525.07 MHz，加入 SPEF 后为 522.99 MHz。OpenROAD 内置 STA 得到 522.21 MHz，其自身前布局参考为 544.14 MHz。两套工具的功耗估算差异较大，完整数据见 [后端报告](docs/gdsii_pnr_report.md)。
 
 ## WSL2 / Ubuntu 复现
 
-实测环境为 Ubuntu 26.04、Verilator 5.032、RISC-V GCC 14.2.0、Icarus 12.0、Python 3.14。默认最多两路编译，关闭波形。基线固件按 SHA-256 验收，工具链版本变化可能改变指令布局与拍数。
+基础功能验证需要 Git、GNU Make、C++、Verilator、Icarus Verilog、RISC-V GCC 和 Python 3。本次验收使用 Ubuntu 26.04、Verilator 5.032、RISC-V GCC 14.2.0 和 Icarus 12.0。工具链或数值库版本变化可能改变周期及重新训练结果，各报告记录了固定版本。
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y git make g++ verilator iverilog gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf python3 python3-matplotlib python3-numpy ca-certificates
 git clone https://github.com/nvy-max/riscv-systolic-npu-soc.git
 cd riscv-systolic-npu-soc
-make check
+git checkout v2.0.0
+make prepare
+make all
 ```
 
-首次自动从 GitHub 按[固定清单](tools/upstream.json)下载依赖并校验 SHA-256。已有包含 `7cb8c8a` 的本地上游 Git 仓库时，可从本仓库根目录执行 `TINYRISCV_SRC=../tinyriscv make check` 离线运行。独立阵列和 DMA 测试无需下载依赖。
+`make prepare` 从固定上游提交恢复运行需要的未修改文件并校验 SHA-256。已有对应上游 Git 仓库时，可用 `TINYRISCV_SRC=../tinyriscv make prepare` 离线恢复。请预装上述基础工具及交叉编译器。综合与后端目标按需取得工艺数据和预编译 EDA 工具。
 
-| 命令 | 用途 |
+| 根目录命令 | 对应入口与结果 |
 |---|---|
-| `make check` | 完整 NPU 回归、60 行数据对账、CPU 差分、JALR 复现和反压扫描 |
-| `make -C sim/upgrade all` | Verilator 阵列、DMA、SoC、随机压力和重放自测 |
-| `make difftest` | 单独运行 CPU 差分及定向复现 |
-| `make sweep` | 重测随机曲线，逐行比对归档数据 |
-| `make figures` | 从归档 CSV 和 MMIO 验收记录重绘三张 PNG |
-| `make audit` | 扫描 Git 暂存快照。用 `git config --local core.hooksPath .githooks` 启用提交前检查 |
+| `make all` | 功能验证、DiffTest、60 组数据与反压复现。NPU 单独入口为 `make -C sim/upgrade all` |
+| `make ppa` | 用户态准备 sv2v / Yosys / OpenSTA，串行综合 4×4 和 8×8，并核对 PPA 归档 |
+| `make ai-demo` | 训练、量化、布局、两套裸机固件、全部测试图推理及归档比对。直接入口为 `make -C sim/upgrade ai-demo` |
+| `make pnr` | 仅 4×4，预编译 OpenROAD、CTS、详细布线、提取、分析和 KLayout 出图。直接入口为 `make -C sim/upgrade pnr` |
 
-## 贡献范围与局限
+AI 实验需要固定版本 PyTorch、NumPy、scikit-learn 与 Matplotlib，安装步骤见 [AI 报告](docs/e2e_ai_inference_report.md#reproduce)。后端部署采用用户态预编译包，需要报告指定的 Python 解释器与共享库，详见 [后端环境](docs/gdsii_pnr_report.md#reproduce)。默认顺序运行、最多两个编译或 OpenROAD 线程，关闭全量波形，适配 7.6 GiB WSL2。
 
-基于 [liangkangnan/tinyriscv](https://github.com/liangkangnan/tinyriscv/tree/7cb8c8aa0676a27bacb574a80ac20a3c4508c939) 二次开发，采用 [Apache-2.0](LICENSE)。[NOTICE](NOTICE) 列出修改与归属。[原 MMIO 实验](docs/systolic_npu_report.md)位于 `rtl/perips/npu/` 与 `tests/npu_bench/`，升级设计及验证位于 `rtl/upgrade/` 与 `sim/upgrade/`，CPU 差分位于 `tools/difftest/` 与 `tb/difftest/`。
+GDSII、DEF、SPEF、ODB 和所有大型中间文件不进入 Git。运行 `make pnr` 会在 `sim/upgrade/pnr/build/` 生成 `npu_top.gds`，可用 KLayout 打开。执行 `make -C sim/upgrade/pnr archive` 可对照验收归档检查版图、网表、寄生参数与 PPA。如需另行分发 GDSII，可作为 GitHub Release 附件发布。
 
-当前仅验证 RTL 仿真，尚未综合、评估时序功耗或上板。共享 RAM 没有模拟真实 DDR 和缓存一致性。DMA 最多一个突发在途，未覆盖跨 ID 乱序。CPU ISS 未联合验证 MMIO、CSR、中断与异步 DMA。不同阵列的周期比不直接等于同频、同面积或实测时间的收益。
+## 工程边界与贡献范围
+
+- **评估层级**。RTL 周期、Post-Synthesis、Post-Route 使用不同物理假设。综合和布线 PPA 仅覆盖 NPU 子系统，CPU、共享 RAM 和互连不在面积与时序边界内。尚未 FPGA 上板或流片。
+- **存储与内存**。Scratchpad 与队列映射为 DFF 和组合逻辑，未使用 SRAM Macro。共享 RAM 不代表真实 DDR 或缓存一致性，DMA 最多一个突发在途，未覆盖跨 ID 乱序。
+- **物理签核**。Nangate45 typical 单角，天线检查虽返回 0，但技术 LEF 缺少天线比值阈值，无法确认工艺合规。未含 I/O Pad Ring、晶圆厂 Sign-off DRC/LVS、全角 OCV/SI、EM/IR 与硅片实测。
+- **验证范围**。CPU ISS 未联合验证 NPU MMIO、特权 CSR、中断和异步 DMA。矩阵写回与中断由独立测试台检查。功耗为默认输入 activity=0.1 的无向量估算，未使用真实推理 VCD/SAIF。
+- **归属**。基于 [liangkangnan/tinyriscv](https://github.com/liangkangnan/tinyriscv/tree/7cb8c8aa0676a27bacb574a80ac20a3c4508c939) 二次开发，项目代码采用 [Apache-2.0](LICENSE)，原始声明与修改范围见 [NOTICE](NOTICE)。原 MMIO 基线、升级 RTL、DiffTest、AI 编译器、综合和后端各保留独立目录。未修改的上游依赖通过固定清单获取，外部工具与工艺库遵循其各自许可证。
+
+[版本范围与归档门禁](docs/release_v2.md)。本地提交前可执行以下命令，启用随仓库提供的审计钩子。
+
+```bash
+git config core.hooksPath .githooks
+make audit
+```

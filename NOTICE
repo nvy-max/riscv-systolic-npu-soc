@@ -41,10 +41,15 @@ Third-party tools and process data
   Nangate45 data is downloaded at a pinned ORFS revision, retaining its
     supplied LICENSE. Tool binaries, PDK files and generated layouts
     are not part of this source distribution.
-  Digit images come from scikit-learn's bundled UCI Optical Recognition
-    of Handwritten Digits dataset. This repository records derived
-    evaluation outputs and figure samples. Training inputs are loaded
-    from the separately installed scikit-learn package.
+
+Digit samples and evaluation
+  E. Alpaydin and C. Kaynak (1998), Optical Recognition of Handwritten
+    Digits, UCI Machine Learning Repository, https://doi.org/10.24432/C50P49
+    Dataset license CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+    The scikit-learn load_digits subset is split again for this experiment.
+    Selected images are rendered with prediction labels in the accuracy
+    figure. The repository also includes derived evaluation outputs.
+    Training inputs are loaded from the separate scikit-learn package.
 
 Unmodified TinyRISC-V sources, conversion utility and ISA test images
 are retrieved separately for local testing. Their original licenses and

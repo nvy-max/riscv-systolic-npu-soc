@@ -142,7 +142,7 @@ Tmin = 数据路径 + setup − (capture latency − launch latency)
 make -C sim/upgrade/pnr all
 ```
 
-当前机器已部署好用户态环境。二进制和工艺文件缓存在 `sim/upgrade/pnr/tools/`，中间文件在 `sim/upgrade/pnr/build/`，均由局部 `.gitignore` 排除。仅将两张 PNG 写到 `docs/figures/`。不使用 Docker、sudo 或 C++ 源码编译。OpenROAD 限为两个线程，每个进程虚拟内存上限 6,200,000 KiB，分阶段退出后再加载 ODB。
+二进制和工艺文件缓存在 `sim/upgrade/pnr/tools/`，中间文件在 `sim/upgrade/pnr/build/`，均由局部 `.gitignore` 排除。仅将两张 PNG 写到 `docs/figures/`。不使用 Docker、sudo 或 C++ 源码编译。OpenROAD 限为两个线程，每个进程虚拟内存上限 6,200,000 KiB，分阶段退出后再加载 ODB。
 
 | 环节 | 本机版本与约束 |
 |---|---|
@@ -154,14 +154,19 @@ make -C sim/upgrade/pnr all
 
 其他机器上需提供 `curl`、`dpkg-deb`、GNU time、GNU Make、Python 3、带 pip 的 CPython 3.13 和 OpenROAD 依赖的 `libpython3.10.so.1.0`。`KPY` 和 `PY310LIB` 可分别指定后两者的可执行文件和共享库路径，`PPA_PREFIX` 可覆盖已有综合工具目录。首次运行需访问官方发行源并使用本机可读的 Ubuntu 包索引。部署脚本只解包依赖，不执行系统安装。
 
+运行库查找优先采用显式配置。未设置时，KLayout 依次尝试 PATH 中的 `python3.13` 和用户 Miniconda 的基础环境。OpenROAD 的 Python 3.10 共享库依次从动态链接器缓存、`python3.10` 和 AI 虚拟环境的库目录查找。
+
 只复查现有布线结果可运行以下命令。
 
 ```bash
 make -C sim/upgrade/pnr report render verify
+make -C sim/upgrade/pnr archive
 cd sim/upgrade/pnr
 cd "build/$(cat build/selected)"
 sha256sum -c outputs.sha256
 cat summary.json
 ```
+
+`verify` 生成本次运行的原始文件摘要，`sha256sum -c outputs.sha256` 只能检查这些文件随后是否改变。独立的 [archive 校验](../sim/upgrade/pnr/check_archive.py) 读取原验收归档，要求 GDSII、DEF 和布线网表逐字节相同、详细布线违例文件为空，并核对完整的 PPA 摘要。跨运行比较只忽略进程峰值内存和 SPEF 的第三行 `*DATE`。原始 SPEF 的含日期哈希保留在 [原始摘要](../sim/upgrade/pnr/reference/outputs.sha256)。若工具版本、物理参数或布局改变，应分别审查差异。
 
 `npu_top.gds` 是最终版图，`npu_top.def`、`final.odb`、`routed.v`、`npu_top.spef` 分别用于检查几何、实现数据库、逻辑连接和寄生参数。`route.log` 与 `route.drc` 保留布线器迭代和最终定位报告，`legacy_post_timing.log` 与 `legacy_post_power.log` 保留主表数据来源。
