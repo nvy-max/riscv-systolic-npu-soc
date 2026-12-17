@@ -1,4 +1,4 @@
-**中文** · [English](README_EN.md)
+**中文** · [English](README_EN.md) · [交互演示 Live Demo](https://nvy-max.github.io/riscv-systolic-npu-soc/)
 
 # RISC-V Systolic NPU SoC · v2.0.0
 
@@ -11,6 +11,8 @@
 [架构规格](docs/arch_upgrade_spec.md) · [NPU 验证报告](docs/heterogeneous_npu_report.md) · [DiffTest](docs/difftest_report.md) · [综合 PPA](docs/ppa_report.md) · [真实 AI 推理](docs/e2e_ai_inference_report.md) · [物理后端](docs/gdsii_pnr_report.md)
 
 ## 系统架构
+
+双击 [docs/index.html](docs/index.html) 即可离线浏览。运行 `python3 scripts/export_site_data.py --check` 核对站点数据，去掉 `--check` 可重新导出。若需重采 DMA 波形，先完成 `make all`，再运行 `python3 scripts/capture_site_trace.py` 及导出命令。观测模块只读取 SoC 信号，采样范围为首条命令入队至首个 IRQ 清除。
 
 ```mermaid
 flowchart TB

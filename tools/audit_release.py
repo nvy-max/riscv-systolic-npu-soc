@@ -13,6 +13,8 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_BLOB_BYTES = 5_000_000
+SITE_FILES = {"docs/.nojekyll", "docs/index.html", "docs/assets/style.css",
+              "docs/assets/app.js", "docs/assets/site_data.js"}
 ALLOWED_IMAGES = {f"docs/figures/{n}.png" for n in
                   ("ablation_speedup", "layout_impact", "axi_backpressure",
                    "e2e_digit_accuracy_samples", "e2e_batch_speedup",
@@ -98,7 +100,7 @@ def inspect(ref, quiet):
         path = PurePosixPath(name)
         if name in ALLOWED_IMAGES and blob.startswith(b"\x89PNG\r\n\x1a\n"):
             continue
-        if path.name not in FILES and path.suffix not in EXTS:
+        if name not in SITE_FILES and path.name not in FILES and path.suffix not in EXTS:
             errors.append(f"{name} unexpected file type")
         try:
             body = blob.decode("utf-8-sig")

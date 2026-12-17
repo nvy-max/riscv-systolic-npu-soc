@@ -1,4 +1,4 @@
-**English** · [中文](README.md)
+**English** · [中文](README.md) · [Live Demo](https://nvy-max.github.io/riscv-systolic-npu-soc/)
 
 # RISC-V Systolic NPU SoC · v2.0.0
 
@@ -11,6 +11,8 @@ A reproducible digital IC portfolio covering RV32IM differential testing, an INT
 [Architecture](docs/arch_upgrade_spec.md) · [NPU verification](docs/heterogeneous_npu_report.md) · [DiffTest](docs/difftest_report.md) · [Synthesis PPA](docs/ppa_report.md) · [AI inference](docs/e2e_ai_inference_report.md) · [Physical implementation](docs/gdsii_pnr_report.md)
 
 ## System architecture
+
+Open [docs/index.html](docs/index.html) directly for offline use. Run `python3 scripts/export_site_data.py --check` to verify the bundle, or omit `--check` to rebuild it. To refresh the DMA traces, run `make all`, then `python3 scripts/capture_site_trace.py` and rebuild the bundle. A passive SoC monitor samples from the first command push through the first IRQ acknowledgement.
 
 ```mermaid
 flowchart TB
