@@ -38,6 +38,25 @@ npu_verify_*/
 *.log
 *.jou
 *.trace
+# Physical design geometry, parasitics and database caches
+*.gds*
+*.GDS*
+*.def
+*.DEF
+*.spef*
+*.SPEF*
+*.odb
+*.ODB
+*.oas*
+*.OAS*
+*.guide
+*.maze
+*.lyrdb
+*.drc
+*.deb
+*.whl
+/sim/upgrade/pnr/tools
+/sim/upgrade/pnr/tools/
 *.tar
 *.gz
 *.zip
@@ -82,4 +101,5 @@ venv/
 *~
 .DS_Store
 Thumbs.db
-# Size is checked separately by tools/audit_release.py.
+# Git ignore patterns cannot match sizes. tools/audit_release.py rejects every
+# staged/committed blob above 5,000,000 bytes. Enable .githooks for commit/push.

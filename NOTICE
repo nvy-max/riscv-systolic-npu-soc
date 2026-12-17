@@ -26,6 +26,25 @@ Lab contributions
   tools/difftest and tb/difftest
     RV32IM reference interpreter, program generator, differential driver
     and testbench, including the instrumented CPU above.
+  apps/digit_mlp
+    Digits training and train-only PTQ, integer reference, compact-tile
+    compiler, RV32IM CPU/NPU inference programs and bit-exact SoC checks.
+  sim/upgrade/syn
+    Reproducible sv2v/Yosys mapping and OpenSTA analysis for Nangate45.
+  sim/upgrade/pnr
+    4x4 physical implementation, OpenRCX extraction, timing and power
+    audits, GDS stream-out and KLayout rendering automation.
+
+Third-party tools and process data
+  OpenROAD, KLayout, Yosys, OpenSTA, sv2v, PyTorch and scikit-learn are
+    separately installed dependencies with their own licenses.
+  Nangate45 data is downloaded at a pinned ORFS revision, retaining its
+    supplied LICENSE. Tool binaries, PDK files and generated layouts
+    are not part of this source distribution.
+  Digit images come from scikit-learn's bundled UCI Optical Recognition
+    of Handwritten Digits dataset. This repository records derived
+    evaluation outputs and figure samples. Training inputs are loaded
+    from the separately installed scikit-learn package.
 
 Unmodified TinyRISC-V sources, conversion utility and ISA test images
 are retrieved separately for local testing. Their original licenses and
