@@ -52,26 +52,35 @@ def finish(fig, name, note):
     plt.close(fig)
 
 def ablation():
-    f = page(1, "End-to-end latency for an 8 × 8 matrix product",
-             "Eight input pairs per design   /   No added RAM stalls   /   DMA starts from packed tiles")
-    ax = f.add_axes([.245, .209, .547, .438])
-    labels = ["MMIO   ·   4 × 4", "Single bank   ·   4 × 4",
-              "Ping-pong   ·   4 × 4", "Native   ·   8 × 8"]
-    times = [old, cycles(4, "single"), cycles(4, "ping"), cycles(8, "ping")]
-    colors = [GREY, BLUE, TEAL, INK]
-    ax.set_axisbelow(True)
-    ax.grid(axis="x", color=GRID)
-    ax.barh(range(4), times, color=colors, height=.52)
-    ax.set(yticks=range(4), yticklabels=labels, ylim=(3.48, -.48), xlim=(0, 2750))
-    ax.tick_params(axis="y", pad=12, labelsize=12, colors=INK)
-    ax.xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
-    for x, text in [(.245, "CYCLES   /   LOWER IS BETTER"), (.827, "VS. MMIO")]:
-        f.text(x, .666, text, color=MUTED, weight="bold", size=9)
-    for i, t in enumerate(times):
-        ax.text(t + 55, i, f"{t:,.0f}", va="center", weight="bold", size=12)
-        ax.text(2925, i, f"{old/t:.2f}×", color=colors[i], va="center", size=15, weight="bold")
-    finish(f, "ablation_speedup",
-           "Array dimensions follow each label. The native array replaces eight tile products with one and removes software reduction.")
+    f = page(1, "Measured speedup at two matrix sizes",
+             "Eight paired inputs   /   No added RAM stalls   /   DMA input is already packed", 6.4)
+    count4,total4 = re.search(r"dimension=4x4 cases=(\d+) software=\d+ hardware=(\d+)", raw).groups()
+    old4 = int(total4)/int(count4)
+    task4 = [old4] + [float(soc[4,4,0,m]["cycles"]) for m in ("single","ping")]
+    task8 = [old, cycles(4, "single"), cycles(4, "ping"), cycles(8, "ping")]
+    panels = [
+        ([.17,.23,.23,.39], "4 × 4 task  /  4 × 4 array", task4,
+         ["MMIO","Single bank","Ping-pong"],old4,430),
+        ([.65,.23,.23,.39], "8 × 8 task  /  array shown", task8,
+         ["MMIO · 4 × 4","Single · 4 × 4","Ping-pong · 4 × 4","Native · 8 × 8"],old,2900)]
+    for rect,title,times,labels,base,limit in panels:
+        ax=f.add_axes(rect)
+        ax.set_title(title,weight="bold",size=11,pad=19)
+        colors=[GREY,BLUE,TEAL,INK][:len(times)]
+        ax.set_axisbelow(True)
+        ax.grid(axis="x",color=GRID)
+        ax.barh(range(len(times)),times,color=colors,height=.48)
+        ax.set(yticks=range(len(times)),yticklabels=labels,
+               ylim=(len(times)-.48,-.48),xlim=(0,limit))
+        ax.tick_params(axis="y",pad=10,labelsize=10.5,colors=INK)
+        ax.xaxis.set_major_formatter(StrMethodFormatter("{x:,.0f}"))
+        ax.set_xlabel("Cycles",labelpad=7)
+        for i,t in enumerate(times):
+            ax.text(t+limit*.025,i,f"{t:,.0f}",va="center",weight="bold",size=10.5)
+            ax.text(limit*1.05,i,f"{base/t:.2f}×",color=colors[i],va="center",
+                    weight="bold",size=11,clip_on=False)
+    finish(f,"ablation_speedup",
+           "One tile: single and ping-pong tie.  Native 8 × 8 also removes cross-tile software reduction.")
 
 def layout():
     f = page(2, "Data layout changes the outcome",

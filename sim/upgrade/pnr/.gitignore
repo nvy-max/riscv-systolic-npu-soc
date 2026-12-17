@@ -1,0 +1,17 @@
+build/
+tools/
+__pycache__/
+*.log
+*.def
+*.gds*
+*.oas
+*.spef*
+*.odb
+*.guide
+*.v
+*.rpt
+*.deb
+*.whl
+*.lyrdb
+*.drc
+core.*

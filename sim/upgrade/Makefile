@@ -99,6 +99,23 @@ selftest:
 	  echo REPRO_TEST_PASS
 all: core dma soc stress selftest
 
+.PHONY: ppa-tools ppa ppa-check ai-demo ai-check pnr
+ppa-tools:
+	python3 syn/prepare.py
+ppa: ppa-tools
+	python3 syn/run.py
+ppa-check: ppa
+	cmp build/ppa/ppa_summary.csv $(ROOT)/docs/ppa_summary.csv
+	cmp build/ppa/ppa_profiles.csv $(ROOT)/docs/ppa_profiles.csv
+ai-demo: prepare
+	$(MAKE) -f Makefile -f $(ROOT)/apps/digit_mlp/demo.mk digit-demo
+ai-check: ai-demo
+	@set -eu; for f in ptq.json golden.jsonl predictions.csv batches.csv summary.csv; do \
+	  cmp $(ROOT)/apps/digit_mlp/build/$$f $(ROOT)/docs/digit_mlp/$$f; \
+	done; echo AI_ARCHIVE_PASS
+pnr:
+	$(MAKE) -C pnr all
+
 .PHONY: sweep
 sweep: lint
 	@mkdir -p $(BUILD)/sweep

@@ -1,0 +1,17 @@
+# Expand @N@ and @LIB@ in run.py. Preserve the four design modules.
+read_liberty -lib -ignore_miss_func @LIB@
+read_verilog converted.v
+hierarchy -check -top npu_top -chparam ARRAY_SIZE @N@
+synth -top npu_top -noabc
+dfflibmap -liberty @LIB@
+abc -liberty @LIB@ -constr abc.constr
+clean
+hilomap -hicell LOGIC1_X1 Z -locell LOGIC0_X1 Z
+clean
+check -assert -mapped
+# The bundled OpenSTA Verilog parser does not accept concatenated lvalues.
+# Use -simple-lhs only on export. Named FF instances aid path review.
+rename -wire t:DFF*
+stat -top npu_top -liberty @LIB@
+tee -o area.json stat -top npu_top -liberty @LIB@ -json
+write_verilog -simple-lhs -noattr -noexpr -nohex -nodec mapped.v

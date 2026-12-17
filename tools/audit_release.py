@@ -18,7 +18,7 @@ ALLOWED_IMAGES = {f"docs/figures/{n}.png" for n in
                    "e2e_digit_accuracy_samples", "e2e_batch_speedup",
                    "npu4x4_gdsii_full", "npu4x4_gdsii_zoom", "ppa_summary")}
 FILES = {"LICENSE", "NOTICE", "Makefile", ".gitignore", ".gitattributes", "pre-commit", "pre-push"}
-EXTS = set(".v .sv .vlt .cpp .h .c .ld .S .py .sh .md .json .csv .tcl .ys .constr .mk .txt .sha256".split())
+EXTS = set(".v .sv .vlt .cpp .h .c .ld .S .py .sh .md .json .jsonl .csv .tcl .ys .constr .mk .txt .sha256".split())
 PRIVATE = re.compile(
     r"(?<![a-z0-9])[a-z]:[\\/](?![/])|/(?:mnt/[a-z]|home|Users|private/var|tmp|root|Volumes)/"
     r"|(?:gh[pousr]_|github_pat_)[a-z0-9_]{20,}|-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY"

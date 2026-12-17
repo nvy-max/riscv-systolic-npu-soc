@@ -1,0 +1,27 @@
+{
+  "seed": 20261216,
+  "epochs": 80,
+  "train": 1437,
+  "test": 360,
+  "torch": "2.12.0+cpu",
+  "sklearn": "1.6.1",
+  "numpy": "1.26.4",
+  "first": {
+    "weight_scale": 0.010890742141097944,
+    "input_scale": 0.0625,
+    "output_scale": 0.06278572978277555,
+    "mult": 45471,
+    "shift": 22,
+    "abs_acc_bound": 36105,
+    "abs_scaled_bound": 1643827607
+  },
+  "second": {
+    "weight_scale": 0.012715177277134412,
+    "input_scale": 0.06278572978277555,
+    "output_scale": 0.23696138114537305,
+    "mult": 7065,
+    "shift": 21,
+    "abs_acc_bound": 169826,
+    "abs_scaled_bound": 1200869266
+  }
+}

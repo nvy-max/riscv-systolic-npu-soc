@@ -1,0 +1,4 @@
+# CPython 3.10. Install the PyTorch CPU wheel separately (see the report).
+numpy==1.26.4
+scikit-learn==1.6.1
+matplotlib==3.10.8

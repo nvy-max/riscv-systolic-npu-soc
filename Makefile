@@ -1,6 +1,16 @@
 .DEFAULT_GOAL := check
 .NOTPARALLEL:
-.PHONY: check npu difftest sweep figures audit
+FIG_PY ?= $(if $(wildcard $(HOME)/.venvs/tinyriscv-digits/bin/python),$(HOME)/.venvs/tinyriscv-digits/bin/python,python3)
+.PHONY: all prepare check npu difftest sweep figures audit ppa ai-demo pnr
+all: check
+prepare:
+	python3 tools/prepare.py --isa
+ppa: prepare
+	$(MAKE) -C sim/upgrade ppa-check
+ai-demo: prepare
+	$(MAKE) -C sim/upgrade ai-check
+pnr: prepare
+	$(MAKE) -C sim/upgrade pnr
 check: npu difftest sweep
 npu:
 	$(MAKE) -C sim/upgrade all
@@ -10,6 +20,7 @@ difftest:
 sweep:
 	$(MAKE) -C sim/upgrade sweep
 figures:
-	python3 tools/plot_benchmarks.py
+	$(FIG_PY) tools/plot_benchmarks.py
+	$(FIG_PY) tools/plot_ppa.py
 audit:
 	python3 tools/audit_release.py
